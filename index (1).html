@@ -1,0 +1,652 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ciclo del smog fotoquímico</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=Source+Serif+4:wght@400;600&family=Space+Grotesk:wght@400;500;700&display=swap">
+<style>
+/* Layout: tablero de 3 columnas (Etapas 1-5 + Condiciones) arriba, mazo mezclado debajo, barra de progreso pegada al borde inferior.
+   Color: bruma gris azulada de fondo, y el ocre del NO2 como único acento. */
+:root {
+  --haze: #E7ECEF;
+  --paper: #FFFFFF;
+  --paper-2: #F3F6F8;
+  --ink: #1B2A33;
+  --muted: #566772;
+  --rule: #C3CED5;
+  --slot-bg: #DCE4E9;
+  --slot-rule: #92A5B0;
+  --no2: #A9581A;
+  --no2-soft: #F5E2D0;
+  --on-no2: #FFFFFF;
+  --ok: #2B7A4B;
+  --bad: #B3362B;
+  --shadow: rgba(27, 42, 51, .16);
+  --f-ui: 'Space Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --f-card: 'Source Serif 4', Georgia, 'Times New Roman', serif;
+  --f-mono: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --haze: #12181C; --paper: #1E282E; --paper-2: #243038; --ink: #E7EEF2; --muted: #9DB0BA;
+    --rule: #364650; --slot-bg: #182126; --slot-rule: #52666F;
+    --no2: #E8904A; --no2-soft: #3B2B1C; --on-no2: #1B1108;
+    --ok: #5CC088; --bad: #F27C6F; --shadow: rgba(0, 0, 0, .5);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --haze: #12181C; --paper: #1E282E; --paper-2: #243038; --ink: #E7EEF2; --muted: #9DB0BA;
+  --rule: #364650; --slot-bg: #182126; --slot-rule: #52666F;
+  --no2: #E8904A; --no2-soft: #3B2B1C; --on-no2: #1B1108;
+  --ok: #5CC088; --bad: #F27C6F; --shadow: rgba(0, 0, 0, .5);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--haze); color: var(--ink);
+  font: 400 15px/1.45 var(--f-ui);
+  padding-block: 20px 24px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+body.is-dragging, body.is-dragging * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
+.app { max-width: 980px; margin: 0 auto; display: flex; flex-direction: column; gap: 22px; }
+
+header { display: flex; flex-direction: column; gap: 8px; }
+.eyebrow { margin: 0; font: 500 12px/1 var(--f-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--no2); }
+h1 { margin: 0; font: 700 clamp(26px, 6vw, 38px)/1.08 var(--f-ui); letter-spacing: -.015em; text-wrap: balance; }
+.sub { margin: 0; max-width: 64ch; color: var(--muted); }
+.keys { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 4px 0 0; padding: 0; list-style: none; font-size: 13px; color: var(--muted); }
+.keys b { color: var(--ink); font-weight: 600; }
+
+/* Tablero */
+.board { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: 18px 14px; }
+.cell { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.lab { margin: 0; font: 500 12px/1 var(--f-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.slot {
+  position: relative; display: flex; min-width: 0;
+  border: 1.5px dashed var(--slot-rule); border-radius: 10px; background: var(--slot-bg);
+}
+.card-slot { min-height: 150px; }
+.note-slot { min-height: 62px; border-radius: 6px; }
+.slot .ph { margin: auto; padding: 10px; text-align: center; font-size: 13px; color: var(--muted); }
+.slot.filled { border-color: transparent; background: transparent; }
+.slot .piece { flex: 1; }
+.slot.target { background: var(--no2-soft); border-color: var(--no2); }
+.slot.filled.target { outline: 2px dashed var(--no2); outline-offset: 3px; background: transparent; }
+.slot.over { outline: 3px solid var(--no2); outline-offset: 2px; }
+.slot:focus-visible, .piece:focus-visible, .btn:focus-visible { outline: 3px solid var(--no2); outline-offset: 2px; }
+.slot.ok { outline: 2px solid var(--ok); outline-offset: 3px; }
+.slot.bad { outline: 2px solid var(--bad); outline-offset: 3px; }
+.slot.ok::after, .slot.bad::after {
+  position: absolute; top: -11px; right: -9px; z-index: 2; width: 24px; height: 24px; border-radius: 50%;
+  display: grid; place-items: center; font: 700 13px/1 var(--f-ui); color: var(--paper);
+}
+.slot.ok::after { content: "✓"; background: var(--ok); }
+.slot.bad::after { content: "✕"; background: var(--bad); }
+.slot.shake { animation: shake .32s; }
+@keyframes shake { 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
+
+.conds { display: flex; flex-direction: column; gap: 10px; }
+.cond-row { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 8px; align-items: center; }
+.cond-row .n { font: 500 13px/1 var(--f-mono); color: var(--muted); }
+
+/* Piezas */
+.piece {
+  position: relative; min-width: 0; cursor: grab;
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.card {
+  display: flex; align-items: center; justify-content: center; text-align: center;
+  min-height: 150px; padding: 16px;
+  background: var(--paper); border: 1px solid var(--rule); border-radius: 8px;
+  box-shadow: inset 0 0 0 5px var(--paper), inset 0 0 0 6px var(--rule), 0 1px 3px var(--shadow);
+  font: 400 15px/1.4 var(--f-card);
+}
+.note {
+  display: flex; align-items: center; min-height: 62px; padding: 10px 14px;
+  background: var(--paper-2); border: 1px solid var(--rule); border-radius: 3px;
+  box-shadow: 0 1px 2px var(--shadow);
+  font: 700 14px/1.3 var(--f-ui);
+}
+.piece.held { outline: 3px solid var(--no2); outline-offset: 2px; }
+.piece.dragging { opacity: .3; }
+.ghost {
+  position: fixed; left: 0; top: 0; z-index: 60; margin: 0; pointer-events: none; opacity: .97;
+  box-shadow: 0 14px 30px var(--shadow);
+}
+
+/* Mazo */
+.pool { padding: 14px; border: 1px solid var(--rule); border-radius: 14px; background: var(--paper-2); }
+.pool.over { outline: 3px dashed var(--no2); outline-offset: 2px; }
+.pool-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 14px; margin-bottom: 12px; }
+.pool-head h2 { margin: 0; font: 700 18px/1.2 var(--f-ui); }
+.pool-head .lab { color: var(--no2); }
+.pool-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); gap: 12px; align-items: stretch; }
+.empty { grid-column: 1 / -1; margin: 0; padding: 18px 0; text-align: center; color: var(--muted); }
+
+/* Barra */
+.bar {
+  position: sticky; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); z-index: 20;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 12px;
+  background: var(--paper); border: 1px solid var(--rule); border-radius: 12px; box-shadow: 0 8px 24px var(--shadow);
+}
+.bar.win { border-color: var(--ok); }
+.prog { display: flex; align-items: baseline; gap: 6px; }
+.count { font: 700 20px/1 var(--f-ui); font-variant-numeric: tabular-nums; }
+.cap { font-size: 13px; color: var(--muted); }
+.msg { flex: 1 1 200px; min-width: 0; margin: 0; font-size: 13px; line-height: 1.35; color: var(--muted); }
+.bar.win .msg { color: var(--ok); font-weight: 600; }
+.acts { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.btn {
+  min-height: 44px; padding: 0 16px; border: 1px solid var(--rule); border-radius: 8px;
+  background: var(--paper); color: var(--ink); font: 600 14px/1 var(--f-ui); cursor: pointer;
+}
+.btn.primary { background: var(--no2); border-color: var(--no2); color: var(--on-no2); }
+.btn:active { transform: translateY(1px); }
+
+@media (max-width: 520px) {
+  .acts { width: 100%; }
+  .acts .btn { flex: 1 1 0; padding: 0 10px; }
+}
+@media (prefers-reduced-motion: reduce) { .slot.shake { animation: none; } .btn:active { transform: none; } }
+
+.gate { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 20px; background: var(--haze); }
+.gate-box { width: min(100%, 420px); display: flex; flex-direction: column; gap: 14px; padding: 24px; background: var(--paper); border: 1px solid var(--rule); border-radius: 14px; box-shadow: 0 8px 24px var(--shadow); }
+.gate-box h2 { margin: 0; font: 700 24px/1.15 var(--f-ui); }
+.gate-box p { margin: 0; color: var(--muted); font-size: 14px; }
+.gate-box label { font: 500 12px/1 var(--f-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--no2); }
+.gate-box input { min-height: 46px; padding: 0 12px; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper-2); color: var(--ink); font: 500 16px var(--f-ui); }
+.gate-err { color: var(--bad); font-size: 13px; min-height: 1em; }
+.result { padding: 16px; border: 1px solid var(--ok); border-radius: 14px; background: var(--paper); display: flex; flex-direction: column; gap: 4px; }
+.result .big { font: 700 34px/1.1 var(--f-ui); color: var(--no2); }
+.result .who { color: var(--muted); font-size: 14px; }
+.rank { padding: 14px; border: 1px solid var(--rule); border-radius: 14px; background: var(--paper-2); }
+.rank h2 { margin: 0 0 10px; font: 700 18px/1.2 var(--f-ui); }
+.rank ol { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.rank li { display: grid; grid-template-columns: 30px minmax(0,1fr) auto auto; gap: 8px; align-items: center; padding: 9px 10px; background: var(--paper); border: 1px solid var(--rule); border-radius: 8px; font-size: 14px; }
+.rank li.me { border-color: var(--no2); background: var(--no2-soft); }
+.rank li .pos { font: 700 13px var(--f-mono); color: var(--muted); }
+.rank li .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.rank li .pt { font: 700 15px var(--f-ui); font-variant-numeric: tabular-nums; }
+.rank li .tm { font: 500 12px var(--f-mono); color: var(--muted); }
+.rank .note-txt { margin: 10px 0 0; font-size: 12px; color: var(--muted); }
+body.locked .piece { cursor: default; }
+[hidden]{display:none!important}
+</style>
+
+</head>
+<body>
+<div class="gate" id="gate">
+  <div class="gate-box">
+    <h2>Ciclo del smog fotoquímico</h2>
+    <p>Escribí tu nombre para empezar. Tenés <b>un solo intento</b>: ordenás las piezas, tocás Comprobar una vez y ese puntaje queda registrado.</p>
+    <label for="nameIn">Tu nombre</label>
+    <input id="nameIn" type="text" maxlength="30" autocomplete="off" placeholder="Nombre y apellido">
+    <div class="gate-err" id="gateErr" aria-live="polite"></div>
+    <button class="btn primary" id="startBtn" type="button">Empezar</button>
+  </div>
+</div>
+<div class="app">
+  <header>
+    <p class="eyebrow">Química ambiental</p>
+    <h1>Ciclo del smog fotoquímico</h1>
+    <p class="sub">Ubicá en el tablero las 5 etapas, en orden, y las 3 condiciones necesarias. Solo podés comprobar una vez. En el mazo hay piezas trampa mezcladas con las correctas.</p>
+    <ul class="keys">
+      <li><b>Cartas</b> van en las etapas</li>
+      <li><b>Rectángulos</b> van en las condiciones</li>
+      <li>Las condiciones no tienen orden</li>
+    </ul>
+  </header>
+
+  <main class="board" id="board" aria-label="Tablero"></main>
+
+  <section class="pool" data-pool id="pool" aria-label="Mazo">
+    <div class="pool-head">
+      <div>
+        <p class="lab">Mazo mezclado</p>
+        <h2>Cartas y condiciones</h2>
+      </div>
+      <span class="cap" id="left"></span>
+    </div>
+    <div class="pool-grid" id="poolGrid"></div>
+  </section>
+
+  <section class="result" id="result" hidden>
+    <div class="who" id="resWho"></div>
+    <div class="big" id="resScore"></div>
+    <div class="who" id="resDetail"></div>
+  </section>
+
+  <section class="rank" id="rank" aria-label="Ranking">
+    <h2>Ranking</h2>
+    <ol id="rankList"></ol>
+    <p class="note-txt" id="rankNote"></p>
+  </section>
+
+  <div class="bar" id="bar">
+    <div class="prog"><span class="count" id="count">0 / 8</span><span class="cap">ubicadas</span></div>
+    <p class="msg" id="msg" aria-live="polite"></p>
+    <div class="acts">
+      <button class="btn" id="back" type="button" hidden>Devolver al mazo</button>
+            <button class="btn primary" id="check" type="button">Comprobar (una sola vez)</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var PIECES = [
+    { id: 'e1', type: 'card', text: 'A altas temperaturas en los motores de combustión interna, el nitrógeno y el oxígeno atmosférico reaccionan endotérmicamente.' },
+    { id: 'e2', type: 'card', text: 'El NO reacciona en la atmósfera y se oxida a dióxido de nitrógeno NO₂, responsable del tono amarillo-marrón del aire.' },
+    { id: 'e3', type: 'card', text: 'La luz solar (ultravioleta) rompe la molécula de NO₂, liberando un átomo de oxígeno altamente reactivo.' },
+    { id: 'e4', type: 'card', text: 'El oxígeno atómico libre choca con el oxígeno molecular del aire y forma ozono.' },
+    { id: 'e5', type: 'card', text: 'Los radicales libres y el oxígeno oxidan a los COVs, generando nitratos de peroxiacilo (PAN) e irritación ocular y respiratoria severa.' },
+    { id: 't1', type: 'card', text: 'Emisión de dióxido de azufre SO₂ por quema de carbón y niebla fría húmeda.' },
+    { id: 't2', type: 'card', text: 'Emisión directa masiva de ozono desde el sistema de escape de los vehículos modernos.' },
+    { id: 't3', type: 'card', text: 'El ozono sube hacia la estratosfera y conforma la capa de ozono, provocando daños en la salud humana y problemas ambientales.' },
+    { id: 't4', type: 'card', text: 'La formación directa de ozono en el caño de escape de los autos permite que se oxiden los COVs.' },
+    { id: 't5', type: 'card', text: 'El óxido nítrico reacciona con el ozono troposférico, responsable del tono amarillo-marrón del aire.' },
+    { id: 'k1', type: 'note', text: 'Presencia de contaminantes primarios' },
+    { id: 'k2', type: 'note', text: 'Presencia de radiación solar' },
+    { id: 'k3', type: 'note', text: 'Debe haber condiciones meteorológicas que eviten que el aire se disperse' },
+    { id: 'x1', type: 'note', text: 'Una atmósfera saturada de óxidos de azufre' },
+    { id: 'x2', type: 'note', text: 'Alta incidencia de radiación infrarroja térmica' },
+    { id: 'x3', type: 'note', text: 'Debe haber condiciones meteorológicas que favorezcan la dispersión del aire' }
+  ];
+  var byId = {};
+  PIECES.forEach(function (p) { byId[p.id] = p; });
+
+  var SLOTS = [];
+  [1, 2, 3, 4, 5].forEach(function (n) { SLOTS.push({ id: 's' + n, type: 'card', n: n, label: 'Etapa ' + n }); });
+  [1, 2, 3].forEach(function (n) { SLOTS.push({ id: 'c' + n, type: 'note', n: n, label: 'Condición ' + n }); });
+  var slotById = {};
+  SLOTS.forEach(function (s) { slotById[s.id] = s; });
+  var TOTAL = SLOTS.length;
+
+  function $(s) { return document.querySelector(s); }
+  var board = $('#board'), poolEl = $('#pool'), poolGrid = $('#poolGrid');
+  var msgEl = $('#msg'), barEl = $('#bar'), backBtn = $('#back');
+
+  function slotHTML(s) {
+    return '<div class="slot ' + (s.type === 'card' ? 'card-slot' : 'note-slot') + '" data-slot="' + s.id + '"></div>';
+  }
+  board.innerHTML =
+    SLOTS.filter(function (s) { return s.type === 'card'; }).map(function (s) {
+      return '<section class="cell"><h2 class="lab">Etapa ' + s.n + '</h2>' + slotHTML(s) + '</section>';
+    }).join('') +
+    '<section class="cell"><h2 class="lab">Condiciones</h2><div class="conds">' +
+    SLOTS.filter(function (s) { return s.type === 'note'; }).map(function (s) {
+      return '<div class="cond-row"><span class="n">' + s.n + '.</span>' + slotHTML(s) + '</div>';
+    }).join('') + '</div></section>';
+
+  var order, loc, held, status, msg, won, kbFocus;
+  var locked = true, player = '', startedAt = 0, confirmArmed = false, myResult = null;
+
+  function shuffle(a) {
+    a = a.slice();
+    for (var i = a.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var t = a[i]; a[i] = a[j]; a[j] = t;
+    }
+    return a;
+  }
+  function pieceAt(slotId) {
+    for (var i = 0; i < PIECES.length; i++) if (loc[PIECES[i].id] === slotId) return PIECES[i];
+    return null;
+  }
+  function pieceHTML(p) {
+    var isHeld = held === p.id;
+    return '<div class="piece ' + (p.type === 'card' ? 'card' : 'note') + (isHeld ? ' held' : '') +
+      '" role="button" tabindex="0" aria-pressed="' + isHeld + '" data-id="' + p.id + '"><span>' + p.text + '</span></div>';
+  }
+
+  function render() {
+    var filled = 0;
+    document.querySelectorAll('[data-slot]').forEach(function (el) {
+      var s = slotById[el.dataset.slot];
+      var p = pieceAt(s.id);
+      if (p) filled++;
+      el.className = 'slot ' + (s.type === 'card' ? 'card-slot' : 'note-slot') +
+        (p ? ' filled' : '') + (status[s.id] ? ' ' + status[s.id] : '') +
+        (held && byId[held].type === s.type ? ' target' : '');
+      el.innerHTML = p ? pieceHTML(p) :
+        '<span class="ph">' + (s.type === 'card' ? 'Soltá una carta acá' : 'Soltá un rectángulo acá') + '</span>';
+      if (p) { el.removeAttribute('tabindex'); el.removeAttribute('role'); el.removeAttribute('aria-label'); }
+      else { el.tabIndex = 0; el.setAttribute('role', 'button'); el.setAttribute('aria-label', s.label + ', vacío'); }
+    });
+
+    var ids = order.filter(function (id) { return loc[id] === 'pool'; });
+    poolGrid.innerHTML = ids.length ? ids.map(function (id) { return pieceHTML(byId[id]); }).join('')
+      : '<p class="empty">No queda nada en el mazo.</p>';
+    $('#left').textContent = ids.length + (ids.length === 1 ? ' pieza sin ubicar' : ' piezas sin ubicar');
+
+    $('#count').textContent = filled + ' / ' + TOTAL;
+    backBtn.hidden = !(held && loc[held] !== 'pool');
+    barEl.classList.toggle('win', won);
+    msgEl.textContent = msg || (held
+      ? 'Tocá el lugar del tablero donde va esta pieza.'
+      : 'Arrastrá las piezas al tablero (en el celular, mantené presionada una). También podés tocar una pieza y después un lugar.');
+
+    if (kbFocus) {
+      var t = document.querySelector('.piece[data-id="' + kbFocus + '"]');
+      if (t) t.focus({ preventScroll: true });
+      kbFocus = null;
+    }
+  }
+
+  function invalidate() { status = {}; msg = ''; won = false; }
+
+  function reset() {
+    order = shuffle(PIECES.map(function (p) { return p.id; }));
+    loc = {};
+    PIECES.forEach(function (p) { loc[p.id] = 'pool'; });
+    held = null; kbFocus = null;
+    invalidate();
+    render();
+  }
+
+  function nudge(slotId) {
+    var el = document.querySelector('[data-slot="' + slotId + '"]');
+    if (el) { el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake'); }
+    msg = slotById[slotId].type === 'card'
+      ? 'Los rectángulos no van en las etapas. Probá con una carta.'
+      : 'Las cartas no van en las condiciones. Probá con un rectángulo.';
+    msgEl.textContent = msg;
+  }
+
+  function place(id, slotId) {
+    var p = byId[id], s = slotById[slotId];
+    if (locked) return false;
+    if (s.type !== p.type) { nudge(slotId); return false; }
+    var from = loc[id];
+    var other = pieceAt(slotId);
+    if (other && other.id !== id) loc[other.id] = from;
+    loc[id] = slotId;
+    held = null;
+    invalidate();
+    render();
+    return true;
+  }
+  function toPool(id) {
+    if (locked) return;
+    loc[id] = 'pool';
+    held = null;
+    invalidate();
+    render();
+  }
+
+  function check() {
+    if (locked) return;
+    var placement = {}, filled = 0;
+    SLOTS.forEach(function (sl) { var p = pieceAt(sl.id); if (p) { placement[sl.id] = p.id; filled++; } });
+    if (!filled) { msg = 'Todavía no ubicaste ninguna pieza.'; render(); return; }
+    locked = true;
+    document.body.classList.add('locked');
+    held = null;
+    var secs = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+    msg = 'Enviando tu resultado...'; render();
+    fetch('/api/submit', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: player, token: TOKEN, secs: secs, placement: placement })
+    }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+    .then(function (res) {
+      if (res.ok) {
+        status = res.j.status || {};
+        won = res.j.result.score === TOTAL;
+        msg = '';
+        finish(res.j.result);
+        render();
+      } else if (res.j.result) { finish(res.j.result); }
+      else {
+        locked = false; confirmArmed = false;
+        document.body.classList.remove('locked');
+        checkBtn.textContent = 'Comprobar (una sola vez)';
+        msg = res.j.error || 'No se pudo enviar. Probá de nuevo.'; render();
+      }
+    }).catch(function () {
+      locked = false; confirmArmed = false;
+      document.body.classList.remove('locked');
+      checkBtn.textContent = 'Comprobar (una sola vez)';
+      msg = 'Sin conexión con el servidor. Probá de nuevo.'; render();
+    });
+  }
+
+  /* ---------- Jugador, intento único y ranking ---------- */
+  var LSKEY = 'smog_intento_v1', TOKEN = (function(){ try { var t = localStorage.getItem('smog_token'); if (!t) { t = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2); localStorage.setItem('smog_token', t); } return t; } catch (e) { return 'x' + Math.random().toString(36).slice(2); } })();
+  var gate = $('#gate'), resultEl = $('#result'), rankList = $('#rankList'), rankNote = $('#rankNote');
+  var checkBtn = $('#check');
+
+  function fmt(s) { var m = Math.floor(s / 60), r = s % 60; return m + ':' + (r < 10 ? '0' : '') + r; }
+  function lsGet() { try { return JSON.parse(localStorage.getItem(LSKEY) || 'null'); } catch (e) { return null; } }
+  function lsSet(v) { try { localStorage.setItem(LSKEY, JSON.stringify(v)); } catch (e) {} }
+
+  function showResult(r) {
+    myResult = r;
+    gate.hidden = true;
+    locked = true;
+    document.body.classList.add('locked');
+    resultEl.hidden = false;
+    $('#resWho').textContent = r.name;
+    $('#resScore').textContent = r.score + ' / ' + r.total + ' puntos';
+    $('#resDetail').textContent = 'Tiempo: ' + fmt(r.secs) + ' · Tu intento ya quedó registrado y no se puede repetir.';
+    checkBtn.hidden = true;
+    backBtn.hidden = true;
+    renderRank();
+  }
+  function finish(r) {
+    lsSet(r);
+    showResult(r);
+    loadRank();
+  }
+
+  var rows = [];
+  function renderRank() {
+    var list = rows.slice();
+    rankList.textContent = '';
+    if (!list.length) {
+      var li0 = document.createElement('li');
+      li0.textContent = 'Todavía no hay puntajes.';
+      li0.style.display = 'block';
+      rankList.appendChild(li0);
+    }
+    list.forEach(function (x, i) {
+      var li = document.createElement('li');
+      if (x.mine) li.className = 'me';
+      var a = document.createElement('span'); a.className = 'pos'; a.textContent = (i + 1) + '°';
+      var b = document.createElement('span'); b.className = 'nm'; b.textContent = x.name;
+      var c = document.createElement('span'); c.className = 'pt'; c.textContent = x.score + '/' + TOTAL;
+      var d = document.createElement('span'); d.className = 'tm'; d.textContent = fmt(x.secs);
+      li.appendChild(a); li.appendChild(b); li.appendChild(c); li.appendChild(d);
+      rankList.appendChild(li);
+    });
+    rankNote.textContent = 'Orden: más puntos primero; si empatan, gana el más rápido.';
+  }
+  function loadRank() {
+    fetch('/api/ranking?token=' + encodeURIComponent(TOKEN)).then(function (r) { return r.json(); })
+      .then(function (j) { rows = j.ranking || []; renderRank(); })
+      .catch(function () { rankNote.textContent = 'No se pudo cargar el ranking.'; });
+  }
+
+  function startGame() {
+    var nm = $('#nameIn').value.replace(/\s+/g, ' ').trim();
+    if (nm.length < 2) { $('#gateErr').textContent = 'Escribí tu nombre (mínimo 2 letras).'; return; }
+    if (lsGet()) { showResult(lsGet()); return; }
+    player = nm;
+    gate.hidden = true;
+    locked = false;
+    startedAt = Date.now();
+    document.body.classList.remove('locked');
+    reset();
+  }
+  $('#startBtn').addEventListener('click', startGame);
+  $('#nameIn').addEventListener('keydown', function (e) { if (e.key === 'Enter') startGame(); });
+
+  checkBtn.addEventListener('click', function () {
+    if (locked) return;
+    if (!confirmArmed) {
+      confirmArmed = true;
+      checkBtn.textContent = 'Confirmar: no hay segundo intento';
+      msg = 'Si confirmás, tu puntaje queda fijo. Tocá de nuevo para comprobar.';
+      msgEl.textContent = msg;
+      setTimeout(function () { if (!locked) { confirmArmed = false; checkBtn.textContent = 'Comprobar (una sola vez)'; } }, 5000);
+      return;
+    }
+    check();
+  });
+
+  // Inicio: si ya jugó en este navegador, queda bloqueado
+  document.body.classList.add('locked');
+  if (lsGet()) { showResult(lsGet()); }
+  renderRank();
+
+  fetch('/api/me?token=' + encodeURIComponent(TOKEN)).then(function (r) { return r.json(); }).then(function (j) {
+    if (j.result && !myResult) { lsSet(j.result); showResult(j.result); }
+  }).catch(function () {});
+  loadRank();
+  setInterval(loadRank, 15000);
+
+  /* Toque / teclado */
+  var suppress = false;
+  function tapPiece(id) {
+    if (locked) return;
+    var where = loc[id];
+    if (held === id) { held = null; invalidate(); render(); return; }
+    if (held && where !== 'pool' && byId[held].type === byId[id].type) { place(held, where); return; }
+    held = id; invalidate(); render();
+  }
+  function tapSlot(slotId) { if (held) place(held, slotId); }
+
+  document.addEventListener('click', function (e) {
+    if (suppress) return;
+    var pe = e.target.closest ? e.target.closest('.piece') : null;
+    if (pe) { tapPiece(pe.dataset.id); return; }
+    var se = e.target.closest ? e.target.closest('[data-slot]') : null;
+    if (se) tapSlot(se.dataset.slot);
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && held) { held = null; render(); return; }
+    if (locked) return;
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    var t = e.target;
+    if (t.classList && t.classList.contains('piece')) { e.preventDefault(); kbFocus = t.dataset.id; tapPiece(t.dataset.id); }
+    else if (t.dataset && t.dataset.slot) { e.preventDefault(); if (held) { kbFocus = held; tapSlot(t.dataset.slot); } }
+  });
+
+  $('#check').addEventListener('click', check);
+  $('#reset').addEventListener('click', reset);
+  backBtn.addEventListener('click', function () { if (held) toPool(held); });
+
+  /* Arrastre: mouse al instante, táctil con presión larga para no bloquear el scroll */
+  var drag = null, LONG = 230, MOVE = 6, raf = 0;
+
+  function hit(x, y) {
+    var el = document.elementFromPoint(x, y);
+    if (!el) return {};
+    return { slot: el.closest('[data-slot]'), pool: el.closest('[data-pool]') };
+  }
+  function updateOver() {
+    document.querySelectorAll('.over').forEach(function (n) { n.classList.remove('over'); });
+    if (!drag || !drag.active) return;
+    var h = hit(drag.x, drag.y);
+    if (h.slot) {
+      if (slotById[h.slot.dataset.slot].type === byId[drag.id].type) h.slot.classList.add('over');
+    } else if (h.pool) h.pool.classList.add('over');
+  }
+  function moveGhost() {
+    drag.ghost.style.transform = 'translate(' + (drag.x - drag.dx) + 'px,' + (drag.y - drag.dy) + 'px) rotate(2deg)';
+    updateOver();
+  }
+  function scrollLoop() {
+    if (!drag || !drag.active) { raf = 0; return; }
+    var h = window.innerHeight, y = drag.y, v = 0, edge = 90;
+    if (y < edge) v = -(edge - y) / edge * 16;
+    else if (y > h - edge) v = (y - (h - edge)) / edge * 16;
+    if (v) { window.scrollBy(0, v); updateOver(); }
+    raf = requestAnimationFrame(scrollLoop);
+  }
+  function startDrag() {
+    if (!drag || drag.active) return;
+    clearTimeout(drag.timer);
+    drag.active = true;
+    var r = drag.el.getBoundingClientRect();
+    drag.dx = drag.x - r.left; drag.dy = drag.y - r.top;
+    var g = drag.el.cloneNode(true);
+    g.classList.remove('held');
+    g.removeAttribute('tabindex');
+    g.classList.add('ghost');
+    g.style.width = r.width + 'px';
+    g.style.height = r.height + 'px';
+    document.body.appendChild(g);
+    drag.ghost = g;
+    drag.el.classList.add('dragging');
+    document.body.classList.add('is-dragging');
+    try { if (navigator.vibrate) navigator.vibrate(8); } catch (err) {}
+    moveGhost();
+    if (!raf) raf = requestAnimationFrame(scrollLoop);
+  }
+  function cleanupDrag() {
+    if (!drag) return;
+    clearTimeout(drag.timer);
+    if (drag.ghost) drag.ghost.remove();
+    if (drag.el) drag.el.classList.remove('dragging');
+    document.body.classList.remove('is-dragging');
+    document.querySelectorAll('.over').forEach(function (n) { n.classList.remove('over'); });
+    drag = null;
+  }
+  function endDrag() {
+    var d = drag, h = hit(d.x, d.y), id = d.id;
+    cleanupDrag();
+    suppress = true;
+    setTimeout(function () { suppress = false; }, 80);
+    if (h.slot) { if (!place(id, h.slot.dataset.slot)) render(); }
+    else if (h.pool) { if (loc[id] !== 'pool') toPool(id); else render(); }
+    else render();
+  }
+
+  document.addEventListener('pointerdown', function (e) {
+    if (e.button > 0 || locked) return;
+    var el = e.target.closest ? e.target.closest('.piece') : null;
+    if (!el || drag) return;
+    drag = { id: el.dataset.id, el: el, sx: e.clientX, sy: e.clientY, x: e.clientX, y: e.clientY,
+             pid: e.pointerId, touch: e.pointerType !== 'mouse', active: false, timer: 0 };
+    if (drag.touch) drag.timer = setTimeout(startDrag, LONG);
+  });
+  document.addEventListener('pointermove', function (e) {
+    if (!drag || e.pointerId !== drag.pid) return;
+    drag.x = e.clientX; drag.y = e.clientY;
+    if (!drag.active) {
+      var dist = Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy);
+      if (drag.touch) { if (dist > MOVE) { clearTimeout(drag.timer); drag = null; } }
+      else if (e.buttons && dist > MOVE) startDrag();
+      return;
+    }
+    if (!e.buttons && !drag.touch) { cleanupDrag(); render(); return; }
+    moveGhost();
+  });
+  document.addEventListener('pointerup', function (e) {
+    if (!drag || e.pointerId !== drag.pid) return;
+    if (drag.active) { drag.x = e.clientX; drag.y = e.clientY; endDrag(); }
+    else { clearTimeout(drag.timer); drag = null; }
+  });
+  document.addEventListener('pointercancel', function (e) {
+    if (!drag || e.pointerId !== drag.pid) return;
+    var was = drag.active;
+    cleanupDrag();
+    if (was) render();
+  });
+  document.addEventListener('touchmove', function (e) { if (drag && drag.active && e.cancelable) e.preventDefault(); }, { passive: false });
+  document.addEventListener('contextmenu', function (e) { if (e.target.closest && e.target.closest('.piece')) e.preventDefault(); });
+  document.addEventListener('dragstart', function (e) { if (e.target.closest && e.target.closest('.piece')) e.preventDefault(); });
+  window.addEventListener('blur', function () { if (drag && drag.active) { cleanupDrag(); render(); } });
+
+  reset();
+  locked = true;
+  if (lsGet()) { /* ya jugó */ } else { gate.hidden = false; }
+})();
+</script>
+</body>
+</html>
